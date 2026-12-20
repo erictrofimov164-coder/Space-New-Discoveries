@@ -9,24 +9,27 @@
       content="A Newtonian 3D spaceflight simulator. Stage, orbit, and explore."
     />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>Space — Flight Test 02</title>
+    <title>Space — Vehicle Assembly Building</title>
   </head>
   <body>
     <div id="app">
-      <main id="viewport" aria-label="3D rocket flight simulator"></main>
-      <section id="hud"></section>
-      <div id="crosshair" aria-hidden="true"></div>
-      <div id="notification" role="status"></div>
-      <footer id="controls">
-        <span><kbd>SPACE</kbd> engine</span>
-        <span><kbd>SHIFT</kbd>/<kbd>CTRL</kbd> throttle</span>
-        <span><kbd>W</kbd><kbd>S</kbd> pitch</span>
-        <span><kbd>A</kbd><kbd>D</kbd> yaw</span>
-        <span><kbd>ENTER</kbd> stage</span>
-        <span><kbd>,</kbd>/<kbd>.</kbd> warp</span>
-        <span><kbd>M</kbd> map</span>
-        <span>DRAG orbit · SCROLL zoom</span>
-      </footer>
+      <main id="vab-mount" aria-label="Vehicle assembly building"></main>
+      <section id="flight-screen" hidden>
+        <main id="viewport" aria-label="3D rocket flight simulator"></main>
+        <section id="hud"></section>
+        <div id="crosshair" aria-hidden="true"></div>
+        <div id="notification" role="status"></div>
+        <footer id="controls">
+          <span><kbd>SPACE</kbd> engine</span>
+          <span><kbd>SHIFT</kbd>/<kbd>CTRL</kbd> throttle</span>
+          <span><kbd>W</kbd><kbd>S</kbd> pitch</span>
+          <span><kbd>A</kbd><kbd>D</kbd> yaw</span>
+          <span><kbd>ENTER</kbd> stage</span>
+          <span><kbd>,</kbd>/<kbd>.</kbd> warp</span>
+          <span><kbd>M</kbd> map</span>
+          <span>DRAG orbit · SCROLL zoom</span>
+        </footer>
+      </section>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

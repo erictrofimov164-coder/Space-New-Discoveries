@@ -1,12 +1,10 @@
 import * as THREE from 'three';
 import {
   EARTH_RADIUS_M,
-  ROCKET_BOOSTER_STAGE_HEIGHT_M,
-  ROCKET_HEIGHT_M,
-  ROCKET_UPPER_STAGE_HEIGHT_M,
 } from '../core/Constants';
 import { Planet } from '../entities/Planet';
 import { Rocket } from '../entities/Rocket';
+import { getPartDefinition } from '../data/partsCatalog';
 import type {
   OrbitMarker,
   OrbitPrediction,
@@ -19,6 +17,12 @@ interface OrbitMarkerVisual {
   sprite: THREE.Sprite;
   label: string;
   color: string;
+}
+
+interface RocketStageVisual {
+  group: THREE.Group;
+  flame: THREE.Mesh;
+  flameMaterial: THREE.MeshBasicMaterial;
 }
 
 const EMPTY_ORBIT: OrbitPrediction = {
@@ -35,13 +39,7 @@ export class SceneManager {
   public readonly renderer: THREE.WebGLRenderer;
   public readonly cameraController: CameraController;
   private readonly rocketModel: THREE.Group;
-  private readonly boosterModel: THREE.Group;
-  private readonly upperStageModel: THREE.Group;
-  private readonly decoupler: THREE.Mesh;
-  private readonly boosterFlame: THREE.Mesh;
-  private readonly boosterFlameMaterial: THREE.MeshBasicMaterial;
-  private readonly upperStageFlame: THREE.Mesh;
-  private readonly upperStageFlameMaterial: THREE.MeshBasicMaterial;
+  private readonly stageModels: RocketStageVisual[];
   private readonly reentryGlow: THREE.Mesh;
   private readonly reentryGlowMaterial: THREE.MeshBasicMaterial;
   private readonly trajectoryLine: THREE.Line;
@@ -79,15 +77,9 @@ export class SceneManager {
     this.scene.add(this.planetMesh, this.createAtmosphere(planet));
     this.scene.add(this.createLaunchpad());
 
-    const builtRocket = this.createRocket();
+    const builtRocket = this.createRocket(rocket);
     this.rocketModel = builtRocket.group;
-    this.boosterModel = builtRocket.booster;
-    this.upperStageModel = builtRocket.upperStage;
-    this.decoupler = builtRocket.decoupler;
-    this.boosterFlame = builtRocket.boosterFlame;
-    this.boosterFlameMaterial = builtRocket.boosterFlameMaterial;
-    this.upperStageFlame = builtRocket.upperStageFlame;
-    this.upperStageFlameMaterial = builtRocket.upperStageFlameMaterial;
+    this.stageModels = builtRocket.stages;
     this.reentryGlow = builtRocket.reentryGlow;
     this.reentryGlowMaterial = builtRocket.reentryGlowMaterial;
     this.scene.add(this.rocketModel);
@@ -134,29 +126,34 @@ export class SceneManager {
       new THREE.Vector3(0, 1, 0),
       this.toThree(rocket.orientation).normalize(),
     );
-    this.rocketModel.scale.setScalar(
-      this.cameraController.isMapView
-        ? Math.max(1, this.cameraController.distance / 400)
-        : 1,
-    );
-    this.upperStageModel.position.y =
-      rocket.activeStageIndex === 0 ? 3.5 : 0;
-    this.decoupler.visible = rocket.activeStageIndex === 0;
-
-    if (rocket.detachedStage) {
-      if (this.boosterModel.parent !== this.scene) {
-        this.scene.add(this.boosterModel);
+    const modelScale = this.cameraController.isMapView
+      ? Math.max(1, this.cameraController.distance / 400)
+      : 1;
+    this.rocketModel.scale.setScalar(modelScale);
+    for (const [stageIndex, visual] of this.stageModels.entries()) {
+      if (stageIndex < rocket.activeStageIndex) {
+        visual.group.visible = false;
+        continue;
       }
-      this.boosterModel.position.copy(this.toThree(rocket.detachedStage.position));
-      this.boosterModel.quaternion.setFromUnitVectors(
+      visual.group.visible = true;
+      visual.group.position.y =
+        rocket.stages[stageIndex].geometryCenterY - rocket.originOffsetY;
+    }
+
+    for (const detached of rocket.detachedStages) {
+      const visual = this.stageModels[detached.stageIndex];
+      if (!visual) continue;
+      if (visual.group.parent !== this.scene) {
+        visual.group.removeFromParent();
+        this.scene.add(visual.group);
+      }
+      visual.group.visible = true;
+      visual.group.position.copy(this.toThree(detached.position));
+      visual.group.quaternion.setFromUnitVectors(
         new THREE.Vector3(0, 1, 0),
-        this.toThree(rocket.detachedStage.orientation).normalize(),
+        this.toThree(detached.orientation).normalize(),
       );
-      this.boosterModel.scale.setScalar(
-        this.cameraController.isMapView
-          ? Math.max(1, this.cameraController.distance / 400)
-          : 1,
-      );
+      visual.group.scale.setScalar(modelScale);
     }
 
     const flameLength =
@@ -165,19 +162,14 @@ export class SceneManager {
           rocket.throttle * (0.75 + Math.sin(elapsedSeconds * 34) * 0.12)
         : 0.01;
     const flameWidth = 0.65 + rocket.throttle * 0.25;
-    const engineFlame =
-      rocket.activeStageIndex === 0
-        ? this.boosterFlame
-        : this.upperStageFlame;
-    const engineFlameMaterial =
-      rocket.activeStageIndex === 0
-        ? this.boosterFlameMaterial
-        : this.upperStageFlameMaterial;
-    this.boosterFlame.visible = rocket.activeStageIndex === 0;
-    this.upperStageFlame.visible = rocket.activeStageIndex === 1;
-    engineFlame.scale.set(flameWidth, flameLength, flameWidth);
-    engineFlameMaterial.opacity =
-      rocket.thrust > 0 ? 0.72 + Math.random() * 0.25 : 0;
+    for (const [stageIndex, visual] of this.stageModels.entries()) {
+      visual.flame.visible = stageIndex === rocket.activeStageIndex;
+      visual.flame.scale.set(flameWidth, flameLength, flameWidth);
+      visual.flameMaterial.opacity =
+        stageIndex === rocket.activeStageIndex && rocket.thrust > 0
+          ? 0.72 + Math.random() * 0.25
+          : 0;
+    }
 
     this.reentryGlow.visible = rocket.reentryHeat > 0.015;
     this.reentryGlowMaterial.opacity = rocket.reentryHeat * 0.36;
@@ -213,6 +205,21 @@ export class SceneManager {
   public dispose(): void {
     window.removeEventListener('resize', this.handleResize);
     this.cameraController.dispose();
+    this.scene.traverse((object) => {
+      if (!(object instanceof THREE.Mesh || object instanceof THREE.Line)) {
+        return;
+      }
+      object.geometry.dispose();
+      const materials = Array.isArray(object.material)
+        ? object.material
+        : [object.material];
+      for (const material of materials) {
+        if ('map' in material && material.map instanceof THREE.Texture) {
+          material.map.dispose();
+        }
+        material.dispose();
+      }
+    });
     this.renderer.dispose();
     this.container.replaceChildren();
   }
@@ -340,127 +347,132 @@ export class SceneManager {
     return pad;
   }
 
-  private createRocket(): {
+  private createRocket(rocket: Rocket): {
     group: THREE.Group;
-    booster: THREE.Group;
-    upperStage: THREE.Group;
-    decoupler: THREE.Mesh;
-    boosterFlame: THREE.Mesh;
-    boosterFlameMaterial: THREE.MeshBasicMaterial;
-    upperStageFlame: THREE.Mesh;
-    upperStageFlameMaterial: THREE.MeshBasicMaterial;
+    stages: RocketStageVisual[];
     reentryGlow: THREE.Mesh;
     reentryGlowMaterial: THREE.MeshBasicMaterial;
   } {
     const group = new THREE.Group();
     group.name = 'Rocket';
-    const booster = new THREE.Group();
-    booster.name = 'Stage 1 booster tank';
-    booster.position.y =
-      -(ROCKET_HEIGHT_M - ROCKET_BOOSTER_STAGE_HEIGHT_M) / 2;
-    const boosterMaterial = new THREE.MeshStandardMaterial({
-      color: 0xc3cbd3,
-      metalness: 0.5,
-      roughness: 0.38,
-    });
-    const boosterTank = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.35, 1.5, 5.7, 16),
-      boosterMaterial,
-    );
-    booster.add(boosterTank);
+    const stages: RocketStageVisual[] = rocket.stages.map((stage) => {
+      const stageGroup = new THREE.Group();
+      stageGroup.name = stage.name;
+      stageGroup.position.y = stage.geometryCenterY - rocket.originOffsetY;
 
-    for (let index = 0; index < 4; index += 1) {
-      const fin = new THREE.Mesh(
-        new THREE.BoxGeometry(0.3, 1.8, 2.1),
-        new THREE.MeshStandardMaterial({ color: 0xb83a34, metalness: 0.3 }),
-      );
-      fin.position.set(0, -2.45, 1.2);
-      fin.rotation.y = (index * Math.PI) / 2;
-      booster.add(fin);
-    }
+      for (const instance of stage.parts) {
+        const definition = getPartDefinition(instance.partId);
+        const material = new THREE.MeshStandardMaterial({
+          color: definition.color,
+          metalness: 0.42,
+          roughness: 0.38,
+        });
+        const partGroup = new THREE.Group();
+        partGroup.position.y = instance.y - stage.geometryCenterY;
+        const body = definition.category === 'Command'
+          ? new THREE.Mesh(
+              new THREE.CylinderGeometry(
+                definition.radius * 0.86,
+                definition.radius,
+                definition.height * 0.65,
+                16,
+              ),
+              material,
+            )
+          : definition.id === 'nose-cone'
+          ? new THREE.Mesh(
+              new THREE.ConeGeometry(
+                definition.radius,
+                definition.height,
+                16,
+              ),
+              material,
+            )
+          : definition.category === 'Engine'
+            ? new THREE.Mesh(
+                new THREE.CylinderGeometry(
+                  definition.radius * 0.72,
+                  definition.radius,
+                  definition.height,
+                  16,
+                ),
+                material,
+              )
+            : new THREE.Mesh(
+                new THREE.CylinderGeometry(
+                  definition.radius * 0.9,
+                  definition.radius,
+                  definition.height,
+                  16,
+                ),
+                material,
+              );
+        partGroup.add(body);
+        if (definition.category === 'Command') {
+          const capsuleTop = new THREE.Mesh(
+            new THREE.ConeGeometry(
+              definition.radius * 0.86,
+              definition.height * 0.35,
+              16,
+            ),
+            material,
+          );
+          capsuleTop.position.y = definition.height * 0.5;
+          partGroup.add(capsuleTop);
+        }
 
-    const boosterBand = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.53, 1.53, 0.42, 16),
-      new THREE.MeshStandardMaterial({ color: 0xc43e36, metalness: 0.4 }),
-    );
-    boosterBand.position.y = 2.65;
-    booster.add(boosterBand);
-    const boosterNozzle = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.72, 0.95, 1, 12),
-      new THREE.MeshStandardMaterial({ color: 0x596573, metalness: 0.65 }),
-    );
-    boosterNozzle.position.y = -3.25;
-    booster.add(boosterNozzle);
+        if (definition.category === 'Engine') {
+          const nozzle = new THREE.Mesh(
+            new THREE.CylinderGeometry(
+              definition.radius * 0.45,
+              definition.radius * 0.72,
+              definition.height * 0.35,
+              12,
+            ),
+            new THREE.MeshStandardMaterial({
+              color: 0x596573,
+              metalness: 0.7,
+            }),
+          );
+          nozzle.position.y = -definition.height * 0.55;
+          partGroup.add(nozzle);
+        }
 
-    const upperStage = new THREE.Group();
-    upperStage.name = 'Stage 2 upper tank and capsule';
-    upperStage.position.y =
-      (ROCKET_HEIGHT_M - ROCKET_UPPER_STAGE_HEIGHT_M) / 2;
-    const upperTank = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.12, 1.28, 4, 16),
-      new THREE.MeshStandardMaterial({
-        color: 0xe2e7ec,
-        metalness: 0.42,
-        roughness: 0.34,
-      }),
-    );
-    upperTank.position.y = -1.5;
-    upperStage.add(upperTank);
-    const capsule = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.88, 1.12, 1.1, 16),
-      new THREE.MeshStandardMaterial({ color: 0xe9a64a, metalness: 0.38 }),
-    );
-    capsule.position.y = 1;
-    upperStage.add(capsule);
-    const capsuleNose = new THREE.Mesh(
-      new THREE.ConeGeometry(0.88, 2.1, 16),
-      new THREE.MeshStandardMaterial({ color: 0xc43e36, metalness: 0.3 }),
-    );
-    capsuleNose.position.y = 2.55;
-    upperStage.add(capsuleNose);
-    const viewport = new THREE.Mesh(
-      new THREE.SphereGeometry(0.28, 12, 10),
-      new THREE.MeshBasicMaterial({ color: 0x6bbbe7 }),
-    );
-    viewport.position.set(0, 1.25, 1.03);
-    upperStage.add(viewport);
-    const vacuumNozzle = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.38, 0.72, 0.85, 12),
-      new THREE.MeshStandardMaterial({ color: 0x596573, metalness: 0.7 }),
-    );
-    vacuumNozzle.position.y = -3.85;
-    upperStage.add(vacuumNozzle);
+        if (definition.id === 'stability-fin') {
+          for (let index = 0; index < 4; index += 1) {
+            const fin = new THREE.Mesh(
+              new THREE.BoxGeometry(0.2, 1.3, definition.radius * 0.65),
+              material,
+            );
+            fin.position.set(
+              0,
+              -definition.height * 0.3,
+              definition.radius * 0.45,
+            );
+            fin.rotation.y = (index * Math.PI) / 2;
+            partGroup.add(fin);
+          }
+        }
+        stageGroup.add(partGroup);
+      }
 
-    const decoupler = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.54, 1.54, 0.45, 16),
-      new THREE.MeshStandardMaterial({ color: 0x65727e, metalness: 0.72 }),
-    );
-    decoupler.position.y = -0.9;
-
-    const createFlame = (): {
-      mesh: THREE.Mesh;
-      material: THREE.MeshBasicMaterial;
-    } => {
-      const material = new THREE.MeshBasicMaterial({
+      const flameMaterial = new THREE.MeshBasicMaterial({
         color: 0xff7a22,
         transparent: true,
         opacity: 0,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      const mesh = new THREE.Mesh(
+      const flame = new THREE.Mesh(
         new THREE.ConeGeometry(0.8, 3.5, 12),
-        material,
+        flameMaterial,
       );
-      mesh.rotation.z = Math.PI;
-      return { mesh, material };
-    };
-    const boosterFlame = createFlame();
-    boosterFlame.mesh.position.y = -3.9;
-    booster.add(boosterFlame.mesh);
-    const upperStageFlame = createFlame();
-    upperStageFlame.mesh.position.y = -4.45;
-    upperStage.add(upperStageFlame.mesh);
+      flame.rotation.z = Math.PI;
+      flame.position.y = stage.bottomY - stage.geometryCenterY - 1.8;
+      stageGroup.add(flame);
+      group.add(stageGroup);
+      return { group: stageGroup, flame, flameMaterial };
+    });
 
     const reentryGlowMaterial = new THREE.MeshBasicMaterial({
       color: 0xff542b,
@@ -475,19 +487,8 @@ export class SceneManager {
     );
     reentryGlow.visible = false;
 
-    group.add(booster, upperStage, decoupler, reentryGlow);
-    return {
-      group,
-      booster,
-      upperStage,
-      decoupler,
-      boosterFlame: boosterFlame.mesh,
-      boosterFlameMaterial: boosterFlame.material,
-      upperStageFlame: upperStageFlame.mesh,
-      upperStageFlameMaterial: upperStageFlame.material,
-      reentryGlow,
-      reentryGlowMaterial,
-    };
+    group.add(reentryGlow);
+    return { group, stages, reentryGlow, reentryGlowMaterial };
   }
 
   private updateOrbit(orbit: OrbitPrediction): void {

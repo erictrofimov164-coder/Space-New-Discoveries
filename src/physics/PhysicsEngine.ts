@@ -154,23 +154,22 @@ export class PhysicsEngine {
     planet: Planet,
     deltaSeconds: number,
   ): void {
-    const detachedStage = rocket.detachedStage;
-    if (!detachedStage) return;
-
-    const distance = detachedStage.position.length;
-    const gravity =
-      distance > 0
-        ? detachedStage.position.multiplyScalar(
-            -planet.mu / (distance * distance * distance),
-          )
-        : new Vector3();
-    detachedStage.velocity = detachedStage.velocity.add(
-      gravity.multiplyScalar(deltaSeconds),
-    );
-    detachedStage.position = detachedStage.position.add(
-      detachedStage.velocity.multiplyScalar(deltaSeconds),
-    );
-    detachedStage.ageSeconds += deltaSeconds;
+    for (const detachedStage of rocket.detachedStages) {
+      const distance = detachedStage.position.length;
+      const gravity =
+        distance > 0
+          ? detachedStage.position.multiplyScalar(
+              -planet.mu / (distance * distance * distance),
+            )
+          : new Vector3();
+      detachedStage.velocity = detachedStage.velocity.add(
+        gravity.multiplyScalar(deltaSeconds),
+      );
+      detachedStage.position = detachedStage.position.add(
+        detachedStage.velocity.multiplyScalar(deltaSeconds),
+      );
+      detachedStage.ageSeconds += deltaSeconds;
+    }
   }
 
   private updateReentryHeating(rocket: Rocket, planet: Planet): void {

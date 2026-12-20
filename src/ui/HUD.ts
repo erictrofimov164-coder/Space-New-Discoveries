@@ -6,12 +6,14 @@ import type { PhysicsEngine } from '../physics/PhysicsEngine';
 export interface HUDActions {
   setTimeWarp(multiplier: number): void;
   toggleMapView(): void;
+  returnToVAB(): void;
 }
 
 export class HUD {
   private readonly values: Record<string, HTMLElement>;
   private readonly ignitionElement: HTMLElement;
   private readonly mapButton: HTMLButtonElement;
+  private readonly returnButton: HTMLButtonElement;
   private readonly warpButtons: HTMLButtonElement[];
 
   public constructor(
@@ -35,6 +37,7 @@ export class HUD {
         <button id="map-toggle" class="map-toggle" type="button" aria-pressed="false">
           MAP VIEW <kbd>M</kbd>
         </button>
+        <button id="vab-return" class="map-toggle" type="button">BUILD ROCKET · VAB</button>
       </div>
       <div class="mission-status"><span class="status-dot"></span><span id="mission-state">PAD READY</span></div>
       <section class="telemetry">
@@ -69,6 +72,7 @@ export class HUD {
     };
     this.ignitionElement = this.requireElement('ignition-state');
     this.mapButton = this.requireButton('map-toggle');
+    this.returnButton = this.requireButton('vab-return');
     this.warpButtons = Array.from(
       root.querySelectorAll<HTMLButtonElement>('[data-warp]'),
     );
@@ -78,6 +82,7 @@ export class HUD {
       });
     }
     this.mapButton.addEventListener('click', actions.toggleMapView);
+    this.returnButton.addEventListener('click', actions.returnToVAB);
   }
 
   public update(

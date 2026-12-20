@@ -1,11 +1,18 @@
 import { Rocket } from '../entities/Rocket';
 
+export interface InputActions {
+  onStage(): void;
+  onToggleMap(): void;
+  onWarpStep(direction: -1 | 1): void;
+}
+
 export class InputManager {
   private readonly pressedKeys = new Set<string>();
 
   public constructor(
     private readonly rocket: Rocket,
     private readonly onIgnitionChange: (ignition: boolean) => void,
+    private readonly actions: InputActions,
   ) {
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
@@ -42,6 +49,15 @@ export class InputManager {
     if (key === ' ' && !event.repeat) {
       this.rocket.ignition = !this.rocket.ignition;
       this.onIgnitionChange(this.rocket.ignition);
+    } else if (key === 'enter' && !event.repeat) {
+      event.preventDefault();
+      this.actions.onStage();
+    } else if (key === 'm' && !event.repeat) {
+      this.actions.onToggleMap();
+    } else if (key === ',' && !event.repeat) {
+      this.actions.onWarpStep(-1);
+    } else if (key === '.' && !event.repeat) {
+      this.actions.onWarpStep(1);
     }
     this.pressedKeys.add(key);
   };
